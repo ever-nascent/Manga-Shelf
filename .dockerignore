@@ -1,0 +1,7 @@
+node_modules
+dist
+build
+legacy
+scripts
+.git
+.worktrees

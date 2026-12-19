@@ -79,7 +79,7 @@ export async function pair(code, onWaiting) {
 	const data = await res.json().catch(() => ({}));
 	if (!data.ok) throw new Error(data.error || `HTTP ${res.status}`);
 	if (!data.pending) {
-		setToken(data.token);
+		if (data.token) setToken(data.token); // server mode has no token: Tailscale says who we are
 		return data.device;
 	}
 	onWaiting?.();
@@ -101,12 +101,18 @@ async function waitForApproval(requestId, expiresInMs) {
 		const data = await res.json().catch(() => ({}));
 		if (data.ok && data.state === 'pending') continue;
 		if (data.ok && data.state === 'approved') {
-			setToken(data.token);
+			if (data.token) setToken(data.token);
 			return data.device;
 		}
 		throw new Error(data.error || 'denied');
 	}
 	throw new Error('expired');
+}
+
+// Server mode: which Tailscale device this is, and whether it's let in yet
+export async function whoami() {
+	const res = await fetch('/whoami');
+	return res.json();
 }
 
 // Where is this PC reachable from the internet, if anywhere? Authed: only a
@@ -203,6 +209,10 @@ export function connectEvents() {
 	es.addEventListener('queue', (e) => setQueue(JSON.parse(e.data)));
 	es.addEventListener('change', (e) => {
 		window.dispatchEvent(new CustomEvent('remote-change', { detail: JSON.parse(e.data).domain }));
+	});
+	// server mode: another device is asking to join, and we may answer
+	es.addEventListener('pair', (e) => {
+		window.dispatchEvent(new CustomEvent('pair-request', { detail: JSON.parse(e.data) }));
 	});
 	es.addEventListener('rt', (e) => {
 		window.dispatchEvent(new CustomEvent('rt-event', { detail: JSON.parse(e.data) }));

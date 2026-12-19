@@ -638,3 +638,10 @@ body.guest #content { padding-bottom: 0; }
 	letter-spacing: 0;
 	text-transform: none;
 }
+
+/* server mode: the Devices tab, and its list */
+body:not(.server-mode) .server-only { display: none; }
+.dev-row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.dev-info { flex: 1; min-width: 0; }
+.dev-sub { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.dev-head { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; padding: 18px 16px 6px; }

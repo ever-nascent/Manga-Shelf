@@ -3,7 +3,7 @@
 
 import {
 	getToken, setToken, clearToken, pair, rpc, connectEvents, setQueue,
-	sinceLastMutation, awayInfo, isGuest, joinAsGuest
+	sinceLastMutation, awayInfo, isGuest, joinAsGuest, whoami
 } from './api.js';
 import { h, clear } from './util.js';
 import { icon } from './icons.js';
@@ -14,9 +14,10 @@ import * as library from './views/library.js';
 import * as downloads from './views/downloads.js';
 import * as detail from './views/detail.js';
 import * as reader from './views/reader.js';
+import * as devices from './views/devices.js';
 
-const views = { home, search, library, downloads, detail, reader };
-const NAV_ICONS = { home: 'home', search: 'search', library: 'books', downloads: 'download' };
+const views = { home, search, library, downloads, detail, reader, devices };
+const NAV_ICONS = { home: 'home', search: 'search', library: 'books', downloads: 'download', devices: 'phone' };
 
 const content = document.getElementById('content');
 const nav = document.getElementById('nav');
@@ -131,6 +132,49 @@ window.addEventListener('rt-change', () => {
 	if (!rt.getSession()) showGuestOver();
 });
 
+// ---------- server mode: joining over Tailscale ----------
+
+// No codes: the server knows this device by its Tailscale identity. Asking puts
+// it in front of your other devices, and once one says yes it stays let in.
+function showAskToJoin(me, message = '') {
+	linked = false;
+	document.body.classList.add('linking');
+	clear(content);
+	const status = h('div', { class: 'link-status' }, message);
+	const ask = h('button', {
+		class: 'btn primary link-btn',
+		onclick: async () => {
+			ask.disabled = true;
+			status.textContent = 'Asking…';
+			try {
+				await pair('', () => { status.textContent = 'Waiting for approval. Tap Approve on a device that already uses MangaShelf.'; });
+				startApp();
+			} catch (err) {
+				status.textContent = err.message === 'denied' ? 'This device was declined.'
+					: err.message === 'expired' ? 'Nobody answered in time. Ask again.' : err.message;
+				ask.disabled = false;
+			}
+		}
+	}, 'Ask to join');
+	content.append(h('div', { class: 'link-screen' },
+		h('div', { class: 'link-logo' }, icon('phone', 40)),
+		h('h1', {}, 'MangaShelf'),
+		me.name
+			? h('p', { class: 'hint' }, `This is ${me.name}. It isn't approved yet. Ask to join, then approve it from a device that already uses MangaShelf.`)
+			: h('p', { class: 'hint' }, 'Turn on Tailscale on this device, then reload this page.'),
+		me.name ? ask : null,
+		status
+	));
+}
+
+// another device is asking to join; anyone already in can answer
+window.addEventListener('pair-request', async (e) => {
+	if (!linked || isGuest()) return;
+	const { requestId, name } = e.detail;
+	const allow = window.confirm(`${name} wants to use MangaShelf. Allow it?`);
+	await rpc('devices:answer', requestId, allow).catch(() => {});
+});
+
 // ---------- linking ----------
 
 function showLink(message = '') {
@@ -194,6 +238,7 @@ window.addEventListener('remote-unauthorized', () => {
 	if (!linked) return;
 	clearToken();
 	rt.reset(); // relinking gets a different device id, so our old place is gone
+	if (document.body.classList.contains('server-mode')) return boot();
 	showLink('This phone was unlinked. Scan the QR code on your PC to link again.');
 });
 
@@ -309,6 +354,13 @@ async function boot() {
 	const scannedCode = Boolean(pendingCode);
 	// an existing session wins over a scanned code — re-scanning the QR on an
 	// already-linked phone shouldn't register it twice
+	// server mode answers without a token (Tailscale identity), so always try
+	const me = await whoami().catch(() => ({}));
+	document.body.classList.toggle('server-mode', Boolean(me.tailnet));
+	if (me.tailnet) {
+		if (me.approved) return startApp();
+		return showAskToJoin(me);
+	}
 	if (getToken()) {
 		try {
 			await rpc('dl:queue');
