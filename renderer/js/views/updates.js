@@ -6,7 +6,10 @@ import { setUpdatesBadge } from '../app.js';
 export async function render(root, params, ctx) {
 	setUpdatesBadge(0);
 
-	const checkBtn = h('button', { class: 'btn primary' }, icon('refresh', 15), 'Check for new chapters');
+	const checkBtn = h('button', { class: 'btn primary' });
+	// rebuild rather than set textContent, which would drop the icon
+	const paintCheckBtn = (label) => { clear(checkBtn); checkBtn.append(icon('refresh', 15), label); };
+	paintCheckBtn('Check for new chapters');
 	root.append(
 		h('div', { class: 'view-title' }, 'Updates'),
 		h('div', { style: { marginBottom: '16px' } }, checkBtn)
@@ -57,7 +60,7 @@ export async function render(root, params, ctx) {
 
 	checkBtn.addEventListener('click', async () => {
 		checkBtn.disabled = true;
-		checkBtn.textContent = 'Checking…';
+		paintCheckBtn('Checking…');
 		try {
 			const result = await window.api.checkUpdates();
 			draw(result.feed);
@@ -72,7 +75,7 @@ export async function render(root, params, ctx) {
 			toast(`Update check failed: ${err.message}`, 'error');
 		} finally {
 			checkBtn.disabled = false;
-			checkBtn.textContent = 'Check for new chapters';
+			paintCheckBtn('Check for new chapters');
 		}
 	});
 

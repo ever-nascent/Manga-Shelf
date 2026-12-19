@@ -118,6 +118,8 @@ async function openGuestSession() {
 // Nothing to go back to when the host closes the book, so say so plainly.
 function showGuestOver(message) {
 	linked = false;
+	// a guest's token stops working when the host removes them
+	if (message === 'Not linked') message = 'You\u2019re no longer in this session. Ask the host for a new invite.';
 	clear(content);
 	content.append(h('div', { class: 'link-screen' },
 		h('div', { class: 'link-logo' }, icon('users', 40)),
@@ -126,10 +128,28 @@ function showGuestOver(message) {
 	));
 }
 
-// the host ended it while we were reading
-window.addEventListener('rt-change', () => {
+// the host ended it while we were reading, or we lost our place in it
+let rejoining = false;
+window.addEventListener('rt-change', async () => {
 	if (!isGuest() || !linked) return;
-	if (!rt.getSession()) showGuestOver();
+	if (!rt.getSession()) { showGuestOver(); return; }
+	// Still a session, but we're not in it: a long spell in another app cost us
+	// our place. The token is only good for this session, so holding it is proof
+	// enough of the invite. A refusal means the host showed us out (or it just
+	// ended), and saying so beats sitting in a reader that syncs with nobody.
+	if (rt.getRole() === null && !rejoining) {
+		rejoining = true;
+		try { await rt.join(); }
+		catch (err) { showGuestOver(err.message); }
+		finally { rejoining = false; }
+	}
+});
+
+// Coming back from another app is when a guest most likely lost their place,
+// and a quiet session sends nothing to say so.
+document.addEventListener('visibilitychange', () => {
+	if (document.visibilityState !== 'visible' || !isGuest() || !linked) return;
+	rt.refresh().catch(() => {});
 });
 
 // ---------- server mode: joining over Tailscale ----------
@@ -236,8 +256,12 @@ function startApp() {
 // the PC unlinked us — back to the link screen
 window.addEventListener('remote-unauthorized', () => {
 	if (!linked) return;
+	// A guest has no pairing code and nothing to relink: their token only ever
+	// reached the one session, so losing it means that session is over for them.
+	const wasGuest = isGuest();
 	clearToken();
 	rt.reset(); // relinking gets a different device id, so our old place is gone
+	if (wasGuest) return showGuestOver('You\'re no longer in this session. Ask the host for a new invite.');
 	if (document.body.classList.contains('server-mode')) return boot();
 	showLink('This phone was unlinked. Scan the QR code on your PC to link again.');
 });

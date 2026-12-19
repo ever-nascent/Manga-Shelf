@@ -49,9 +49,10 @@ class Library {
 			quality: 'data',
 			language: 'en',
 			notifications: true,
-			// phone remote: off until enabled in Settings; token is the link code
-			remoteEnabled: false,
-			remoteToken: null
+			// phone remote: off until enabled in Settings. Devices hold session
+			// tokens minted at pair time, so there is nothing token-shaped here
+			// (a default here would make main.js rewrite settings every launch).
+			remoteEnabled: false
 		};
 		this.db = { version: 2, manga: {} };
 		this.load();

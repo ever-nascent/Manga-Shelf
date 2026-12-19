@@ -207,6 +207,30 @@ export async function openReader(ctx, manga, chapterList, index, startPage = 0) 
 			));
 		}
 
+		// Moving the group somewhere else on purpose: back to reread, or forward
+		// past something. Waiting for everyone only ever steps forward one
+		// chapter at a time, so without this there is no way back.
+		if (role === 'host') {
+			const label = (i) => (chapterList[i]?.num ? `Ch. ${chapterList[i].num}` : `Ch. ${i + 1}`);
+			const move = (to) => rt.setChapter(to).catch((err) => toast(err.message, 'error'));
+			const last = s.chapterCount - 1;
+			rtPanel.append(h('div', { class: 'rt-move' },
+				h('button', {
+					class: 'btn small icon-only',
+					title: s.index > 0 ? `Take everyone back to ${label(s.index - 1)}` : 'Already on the first chapter',
+					disabled: s.index <= 0,
+					onclick: () => move(s.index - 1)
+				}, icon('chevron-left', 13)),
+				h('span', { class: 'rt-move-label' }, 'Move everyone'),
+				h('button', {
+					class: 'btn small icon-only',
+					title: s.index < last ? `Take everyone on to ${label(s.index + 1)}` : 'Already on the last chapter',
+					disabled: s.index >= last,
+					onclick: () => move(s.index + 1)
+				}, icon('chevron-right', 13))
+			));
+		}
+
 		if (role === 'host') {
 			rtPanel.append(h('button', {
 				class: 'btn small wide',
@@ -295,10 +319,15 @@ export async function openReader(ctx, manga, chapterList, index, startPage = 0) 
 	function followGate({ force = false } = {}) {
 		const s = rt.getSession();
 		if (!s || !inSession() || !hereNow()) return;
-		const moved = s.index !== seenGate;
+		const was = seenGate;
+		const moved = s.index !== was;
 		seenGate = s.index;
 		if (!moved && !force) return;
-		if (chIndex < s.index) loadChapter(s.index, 0);
+		// On its own the gate only steps forward, so a backward move is the host
+		// taking the group back on purpose: everyone goes, even someone who had
+		// read ahead. A forward move still just collects whoever is behind it.
+		const wentBack = moved && was !== null && s.index < was;
+		if (wentBack ? chIndex !== s.index : chIndex < s.index) loadChapter(s.index, 0);
 	}
 
 	const onRtChange = () => {
