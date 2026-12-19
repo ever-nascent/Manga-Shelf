@@ -262,10 +262,16 @@ export async function render(root, { manga, chapters, index, page = 0, autoScrol
 	function followGate({ force = false } = {}) {
 		const s = rt.getSession();
 		if (!s || !inSession() || !hereNow()) return;
-		const moved = s.index !== seenGate;
+		const was = seenGate;
+		const moved = s.index !== was;
 		seenGate = s.index;
 		if (!moved && !force) return;
-		if (index < s.index) ctx.navigate('reader', { manga, chapters, index: s.index }, { replace: true });
+		// a backward move is the host taking everyone back on purpose (see the
+		// desktop reader); a forward one just collects whoever is behind it
+		const wentBack = moved && was !== null && s.index < was;
+		if (wentBack ? index !== s.index : index < s.index) {
+			ctx.navigate('reader', { manga, chapters, index: s.index }, { replace: true });
+		}
 	}
 
 	window.addEventListener('rt-change', () => { renderRt(); followGate(); }, { signal });

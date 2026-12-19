@@ -598,6 +598,8 @@ app.whenReady().then(() => {
 		if (win && !win.isDestroyed()) win.webContents.send('rt:event', evt);
 		remoteServer?.broadcastReadTogether(evt);
 	};
+	// showing someone out is only real if it takes their key away too
+	readTogether.onEvict = (id) => remoteServer?.dropGuest(id);
 	api = createApi({
 		library,
 		downloader,

@@ -53,6 +53,7 @@ class ReadTogether {
 	constructor() {
 		this.session = null;
 		this.onEvent = null; // main.js: fan out to the desktop renderer and phones
+		this.onEvict = null; // main.js: a removed guest's token is no longer good
 	}
 
 	active() {
@@ -165,6 +166,9 @@ class ReadTogether {
 			chapters: list,
 			index: Math.min(int(index), list.length - 1),
 			participants: new Map(),
+			// who the host has shown out. Dies with the session, which is right:
+			// a fresh session needs a fresh invite anyway.
+			evicted: new Set(),
 			startedAt: now,
 			updatedAt: now
 		};
@@ -194,6 +198,7 @@ class ReadTogether {
 		if (actor.kind !== 'guest') throw new Error('Only invited guests can join a session');
 		const s = this.session;
 		if (!s) throw new Error('No one is reading together right now');
+		if (s.evicted.has(actor.id)) throw new Error('The host removed you from this session.');
 		if (s.participants.has(actor.id)) return this.view(actor, true);
 
 		// A guest token is minted by an invite the host made, and only works for
@@ -210,7 +215,7 @@ class ReadTogether {
 	// they said — so there's no second gate to pass.
 	addGuest(guest) {
 		const s = this.session;
-		if (!s || s.participants.has(guest.id)) return;
+		if (!s || s.participants.has(guest.id) || s.evicted.has(guest.id)) return;
 		this.addParticipant({ id: guest.id, name: guest.name });
 		this.recomputeAll();
 		this.emit('joined');
@@ -221,8 +226,26 @@ class ReadTogether {
 		const s = this.requireHost(actor);
 		if (id === s.hostId) throw new Error('The host can\'t be removed');
 		if (!s.participants.delete(id)) throw new Error('They\'re not in this session');
+		// Being shown out has to outlast the moment. A guest token stays valid for
+		// the whole session, and a phone that finds itself off the roster asks to
+		// come back on its own; without this the rejoin would undo the removal.
+		s.evicted.add(id);
 		this.advanceWhileReady(); // one fewer to wait for may be all the gate needed
+		// tell them while their stream is still open, then take the token away
 		this.emit('participants');
+		this.onEvict?.(id);
+		return this.view(actor);
+	}
+
+	// The host moving the whole group to a chapter by hand: back to reread, or
+	// on past something. Waiting for everyone only ever steps forward.
+	setChapter(actor, index) {
+		const s = this.requireHost(actor);
+		s.index = Math.min(int(index), s.chapters.length - 1);
+		for (const p of s.participants.values()) p.readyOverride = null;
+		this.recomputeAll();
+		s.updatedAt = new Date().toISOString();
+		this.emit('advance');
 		return this.view(actor);
 	}
 

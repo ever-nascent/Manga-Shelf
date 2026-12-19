@@ -85,6 +85,7 @@ contextBridge.exposeInMainWorld('api', {
 	syncReadTogether: invoke('rt:sync'),
 	setReadTogetherReady: invoke('rt:ready'),
 	setReadTogetherGate: invoke('rt:gate'),
+	setReadTogetherChapter: invoke('rt:chapter'),
 	inviteToReadTogether: invoke('rt:invite'),
 	kickFromReadTogether: invoke('rt:kick'),
 	renameSelf: invoke('device:rename'),

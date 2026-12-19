@@ -30,6 +30,7 @@ export async function leave() {
 }
 
 export async function setGate(gate) { applyView(await window.api.setReadTogetherGate(gate)); }
+export async function setChapter(index) { applyView(await window.api.setReadTogetherChapter(index)); }
 export async function setReady(ready) { applyView(await window.api.setReadTogetherReady(ready)); }
 
 // Showing someone out without ending the session for everyone else. The host's

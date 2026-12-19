@@ -486,6 +486,19 @@ class RemoteServer {
 		this.onInfoChanged?.();
 	}
 
+	// A guest the host showed out. Their token is the only thing that was keeping
+	// them in, so it goes with them, the same shape as revokeDevice above. The
+	// session's own `evicted` set is the backstop if a token outlives this.
+	dropGuest(id) {
+		for (const [hash, g] of this.guests) {
+			if (g.id === id) this.guests.delete(hash);
+		}
+		for (const [client, actor] of this.sseClients) {
+			if (actor.id === id) { client.end(); this.sseClients.delete(client); }
+		}
+		this.onInfoChanged?.();
+	}
+
 	revokeAll() {
 		this.library.setSettings({ remoteDevices: [] });
 		this.dropClients();
