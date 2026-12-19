@@ -18,6 +18,13 @@
 //   GET  /file?p=     serve a library image (covers/pages), path-checked
 //   GET  /proxy?url=  fetch a cover/page from a manga CDN with the right
 //                     headers (the CDNs reject plain phone-browser requests)
+//   GET  /whoami      server mode: which Tailscale device this is, and whether
+//                     it's approved
+//
+// Server mode (electron/server.js) passes a `whois`: the device is then known
+// by its Tailscale identity instead of a token. There are no codes; a new
+// device asks to join, an approved device (or the server's command line) says
+// yes, and it stays approved until someone forgets it.
 
 const http = require('http');
 const crypto = require('crypto');
@@ -55,6 +62,12 @@ const PAIR_LOCK_MS = 5 * 60_000;
 // from being worth anything later, and it means an attempt is something you
 // find out about instead of something that happens silently.
 const PAIR_APPROVAL_TTL_MS = 2 * 60_000;
+// In server mode the yes comes from another device or over SSH, not from
+// someone sitting at the PC, so a request waits longer.
+const TAILNET_APPROVAL_TTL_MS = 15 * 60_000;
+// Tailscale addresses belong to one device for good; asking again each
+// minute only covers a device being removed from the tailnet.
+const WHOIS_TTL_MS = 60_000;
 // How long a decided request sticks around for the phone to collect its answer.
 const PAIR_ANSWER_TTL_MS = 60_000;
 // What the Settings screen reports as "recent"
@@ -149,7 +162,7 @@ function readBody(req, limit = 2 * 1024 * 1024) {
 }
 
 class RemoteServer {
-	constructor({ library, api, downloader, readTogether, isExposed }) {
+	constructor({ library, api, downloader, readTogether, isExposed, whois }) {
 		this.library = library;
 		this.api = api;
 		this.downloader = downloader;
@@ -158,6 +171,11 @@ class RemoteServer {
 		// anything. Injectable so it can be pinned in tests rather than depending
 		// on whatever network the machine running them happens to be on.
 		this.isExposed = isExposed || isDirectlyReachable;
+		// server mode: (ip, port) -> { id, name } of the Tailscale device, or null
+		this.whois = whois || null;
+		this.tailnet = Boolean(whois);
+		this.whoisCache = new Map(); // ip -> { at, node }
+		this.approvalTtl = this.tailnet ? TAILNET_APPROVAL_TTL_MS : PAIR_APPROVAL_TTL_MS;
 		this.server = null;
 		this.port = DEFAULT_PORT;
 		this.sseClients = new Map(); // res -> device id, so revoke can drop just that phone
@@ -221,8 +239,11 @@ class RemoteServer {
 					this.heartbeat = setInterval(() => {
 						for (const client of this.sseClients.keys()) client.write(':hb\n\n');
 					}, 25_000);
-					this.rotatePairCode();
-					this.rotateTimer = setInterval(() => this.rotatePairCode(), PAIR_ROTATE_MS);
+					// no codes in server mode: a device is known by its Tailscale identity
+					if (!this.tailnet) {
+						this.rotatePairCode();
+						this.rotateTimer = setInterval(() => this.rotatePairCode(), PAIR_ROTATE_MS);
+					}
 					resolve(port);
 				};
 				server.once('error', onError);
@@ -289,6 +310,7 @@ class RemoteServer {
 
 	async handlePair(req, res) {
 		if (req.method !== 'POST') return this.json(res, 405, { ok: false, error: 'POST only' });
+		if (this.tailnet) return this.handleTailnetPair(req, res);
 		const addr = req.socket.remoteAddress || 'unknown';
 		// Pairing works from any address — the home page and the away page link
 		// the same way, by typing (or scanning) the current code. A remote
@@ -332,7 +354,7 @@ class RemoteServer {
 				ok: true,
 				pending: true,
 				requestId,
-				expiresInMs: PAIR_APPROVAL_TTL_MS
+				expiresInMs: this.approvalTtl
 			});
 		}
 
@@ -346,15 +368,78 @@ class RemoteServer {
 	// otherwise be enough for anyone, from anywhere. That's true whether the
 	// user asked for internet access or simply has a PC that sits on it.
 	requiresApproval() {
+		if (this.tailnet) return true;
 		const s = this.library.getSettings();
 		if (s.remoteAnywhere || this.isExposed()) return true;
 		return s.approveNewDevices !== false;
 	}
 
-	createDevice(name) {
+	// Server mode: no code, just who Tailscale says you are. Asking again while
+	// a request is open returns the same request, so a reload doesn't stack them.
+	handleTailnetPair(req, res) {
+		const node = req.tsNode;
+		if (!node) return this.json(res, 403, { ok: false, error: 'not-on-tailnet' });
+		const known = this.devices().find((d) => d.tsNode === node.id);
+		if (known) return this.json(res, 200, { ok: true, device: { id: known.id, name: known.name } });
+		this.prunePendingPairs();
+		const addr = req.socket.remoteAddress || 'unknown';
+		let request = [...this.pendingPairs.values()].find((r) => r.tsNode === node.id && r.state === 'pending');
+		if (!request) {
+			request = { id: crypto.randomBytes(32).toString('base64url'), name: node.name, tsNode: node.id, addr, at: Date.now(), state: 'pending' };
+			this.pendingPairs.set(request.id, request);
+			this.noteAttempt(addr, 'asked');
+			this.onPairRequest?.({ requestId: request.id, name: request.name, addr });
+			// approved devices can answer it, so they hear about it at once
+			this.send('pair', { requestId: request.id, name: request.name });
+			this.onInfoChanged?.();
+		}
+		this.json(res, 200, { ok: true, pending: true, requestId: request.id, expiresInMs: request.at + this.approvalTtl - Date.now() });
+	}
+
+	// GET /whoami: lets the phone's link screen say who it is and what to do
+	handleWhoami(req, res) {
+		const node = req.tsNode;
+		const device = node && this.devices().find((d) => d.tsNode === node.id);
+		this.json(res, 200, { ok: true, tailnet: this.tailnet, name: node?.name || null, approved: Boolean(device) });
+	}
+
+	// Who Tailscale says is on the other end. Cached per address: covers and
+	// pages arrive dozens at a time, and the answer never changes for an address.
+	async lookupNode(req) {
+		const ip = (req.socket.remoteAddress || '').replace(/^::ffff:/i, '');
+		const hit = this.whoisCache.get(ip);
+		if (hit && Date.now() - hit.at < WHOIS_TTL_MS) return hit.node;
+		const node = await this.whois(ip, req.socket.remotePort).catch(() => null);
+		this.whoisCache.set(ip, { at: Date.now(), node });
+		return node;
+	}
+
+	// Device management for approved devices, server mode only: there is no PC
+	// screen to do it on, so your own devices are where it lives.
+	adminCommand(cmd, args, actor) {
+		if (cmd === 'devices:list') {
+			const connected = this.connectedDeviceIds();
+			return {
+				devices: this.devices().map((d) => ({
+					id: d.id, name: d.name, createdAt: d.createdAt, lastSeenAt: d.lastSeenAt,
+					connected: connected.has(d.id), you: d.id === actor.id
+				})),
+				pending: this.pendingPairList()
+			};
+		}
+		if (cmd === 'devices:answer') {
+			const [requestId, allow] = args;
+			return allow ? this.approvePair(requestId) : this.denyPair(requestId);
+		}
+		if (cmd === 'devices:forget') return this.revokeDevice(args[0]), true;
+		return undefined;
+	}
+
+	createDevice(name, tsNode) {
 		const token = generateSessionToken();
 		const device = {
 			id: crypto.randomBytes(5).toString('hex'),
+			...(tsNode ? { tsNode } : {}),
 			name,
 			tokenHash: hashToken(token),
 			createdAt: new Date().toISOString(),
@@ -394,7 +479,7 @@ class RemoteServer {
 	approvePair(requestId) {
 		const request = this.pendingPairs.get(requestId);
 		if (!request || request.state !== 'pending') return false;
-		const { token, device } = this.createDevice(request.name);
+		const { token, device } = this.createDevice(request.name, request.tsNode);
 		Object.assign(request, { state: 'approved', token, device, decidedAt: Date.now() });
 		this.noteAttempt(request.addr, 'allowed');
 		this.onInfoChanged?.();
@@ -414,7 +499,7 @@ class RemoteServer {
 		const now = Date.now();
 		for (const [id, r] of this.pendingPairs) {
 			const stale = r.state === 'pending'
-				? now - r.at > PAIR_APPROVAL_TTL_MS
+				? now - r.at > this.approvalTtl
 				: now - r.decidedAt > PAIR_ANSWER_TTL_MS;
 			if (stale) this.pendingPairs.delete(id);
 		}
@@ -438,7 +523,8 @@ class RemoteServer {
 	// home-address page can hand its session to that origin (mobile app.js).
 	handleAwayInfo(req, res) {
 		if (!this.authedDevice(req)) return this.json(res, 401, { ok: false, error: 'unauthorized' });
-		this.json(res, 200, { ok: true, url: this.awayUrl?.() || null });
+		// over Tailscale one address works everywhere; there's no away link to set up
+		this.json(res, 200, { ok: true, url: this.tailnet ? null : this.awayUrl?.() || null });
 	}
 
 	// ---------- devices ----------
@@ -525,6 +611,13 @@ class RemoteServer {
 	}
 
 	authedDevice(req) {
+		// Server mode: the device is whoever Tailscale says it is, and a token
+		// copied off it is worth nothing anywhere else.
+		if (this.tailnet) {
+			const device = req.tsNode && this.devices().find((d) => d.tsNode === req.tsNode.id);
+			if (device) this.touchDevice(device.id);
+			return device || null;
+		}
 		const given = this.presentedToken(req);
 		if (!given) return null;
 		const digest = crypto.createHash('sha256').update(given).digest();
@@ -554,7 +647,8 @@ class RemoteServer {
 	// along. `kind` is what every restriction below keys off.
 	authedActor(req) {
 		const device = this.authedDevice(req);
-		if (device) return { id: device.id, name: device.name, kind: 'device' };
+		// on a server nobody sits at the PC, so any of your devices may host
+		if (device) return { id: device.id, name: device.name, kind: 'device', ...(this.tailnet ? { canHost: true } : {}) };
 		const guest = this.authedGuest(req);
 		return guest ? { id: guest.id, name: guest.name, kind: 'guest' } : null;
 	}
@@ -728,11 +822,13 @@ class RemoteServer {
 	async handle(req, res) {
 		const u = new URL(req.url, `http://localhost:${this.port}`);
 		res.setHeader('X-Content-Type-Options', 'nosniff');
+		if (this.tailnet) req.tsNode = await this.lookupNode(req);
 
 		if (u.pathname === '/pair') return this.handlePair(req, res);
 		if (u.pathname === '/pairstatus') return this.handlePairStatus(req, res, u);
 		if (u.pathname === '/guest') return this.handleGuest(req, res);
 		if (u.pathname === '/awayinfo') return this.handleAwayInfo(req, res);
+		if (u.pathname === '/whoami') return this.handleWhoami(req, res);
 		if (u.pathname.startsWith('/api/')) return this.handleApi(req, res, u);
 		if (u.pathname === '/events') return this.handleEvents(req, res);
 		if (u.pathname === '/file') return this.handleFile(req, res, u);
@@ -746,7 +842,8 @@ class RemoteServer {
 		if (!actor) return this.json(res, 401, { ok: false, error: 'unauthorized' });
 
 		const cmd = decodeURIComponent(u.pathname.slice('/api/'.length));
-		if (!this.api.commands[cmd]) return this.json(res, 404, { ok: false, error: `Unknown command: ${cmd}` });
+		const admin = this.tailnet && actor.kind === 'device' && cmd.startsWith('devices:');
+		if (!admin && !this.api.commands[cmd]) return this.json(res, 404, { ok: false, error: `Unknown command: ${cmd}` });
 
 		let args = [];
 		try {
@@ -763,6 +860,12 @@ class RemoteServer {
 			if (!GUEST_COMMANDS.has(cmd) || !this.guestArgsAllowed(cmd, args)) {
 				return this.json(res, 403, { ok: false, error: 'Not allowed for guests' });
 			}
+		}
+
+		if (admin) {
+			const result = this.adminCommand(cmd, args, actor);
+			if (result === undefined) return this.json(res, 404, { ok: false, error: `Unknown command: ${cmd}` });
+			return this.json(res, 200, { ok: true, result });
 		}
 
 		try {
