@@ -49,7 +49,7 @@ export async function render(root, params, ctx, signal) {
 	function paint(queue) {
 		clear(body);
 		if (!queue.length) {
-			body.append(h('div', { class: 'empty' }, 'Nothing queued. Chapters you download are saved on your PC.'));
+			body.append(h('div', { class: 'empty' }, 'Nothing queued. Chapters you download show up in your library.'));
 			return;
 		}
 		for (const j of [...queue].reverse()) body.append(row(j));

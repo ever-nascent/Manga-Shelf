@@ -55,6 +55,7 @@ async function render(state) {
 		btn.classList.toggle('active', btn.dataset.view === state.name);
 	}
 	clear(content);
+	content.dataset.view = state.name;
 	content.scrollTop = 0;
 	try {
 		await views[state.name].render(content, state.params, ctx, viewAbort.signal);

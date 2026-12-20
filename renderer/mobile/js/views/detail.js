@@ -81,7 +81,7 @@ export async function render(root, { id }, ctx, signal) {
 		onclick: async () => {
 			try {
 				await rpc('dl:add', dlManga(), chapters);
-				toast(`Queued on your PC — see Downloads.`, 'success');
+				toast('Queued — see Downloads.', 'success');
 			} catch (err) {
 				toast(err.message, 'error');
 			}
@@ -161,7 +161,7 @@ export async function render(root, { id }, ctx, signal) {
 						e.stopPropagation();
 						const ch = chapters.find((c) => c.id === chId);
 						rpc('dl:add', dlManga(), [ch])
-							.then(() => toast('Queued on your PC.', 'success', 1800))
+							.then(() => toast('Queued.', 'success', 1800))
 							.catch((err) => toast(err.message, 'error'));
 					}
 				}, icon('download', 17)));
@@ -173,7 +173,8 @@ export async function render(root, { id }, ctx, signal) {
 
 	// ----- follow sheet -----
 	function openFollowSheet() {
-		const close = () => sheet.remove();
+		const esc = (e) => { if (e.key === 'Escape') close(); };
+		const close = () => { sheet.remove(); document.removeEventListener('keydown', esc); };
 		const pick = async (status) => {
 			close();
 			try {
@@ -201,5 +202,6 @@ export async function render(root, { id }, ctx, signal) {
 		);
 		document.body.append(sheet);
 		signal.addEventListener('abort', close, { once: true });
+		document.addEventListener('keydown', esc);
 	}
 }

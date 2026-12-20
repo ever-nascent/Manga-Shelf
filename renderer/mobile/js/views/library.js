@@ -71,7 +71,7 @@ export async function render(root, params, ctx, signal) {
 
 		if (state.tab === 'continue') {
 			if (!reading.length) {
-				return empty('Nothing on the go. Open any series and start reading — your place follows you between your phone and your PC.');
+				return empty('Nothing on the go. Open any series and start reading — your place follows you between devices.');
 			}
 			for (const r of reading) {
 				grid.append(card(r.manga,
@@ -80,7 +80,7 @@ export async function render(root, params, ctx, signal) {
 			}
 		} else if (state.tab === 'downloads') {
 			if (!downloads.length) {
-				return empty('Nothing downloaded yet. Anything you queue from your phone downloads to your PC and shows up here.');
+				return empty('Nothing downloaded yet. Anything you download shows up here.');
 			}
 			for (const m of downloads) {
 				const at = m.progress?.chapterNum;

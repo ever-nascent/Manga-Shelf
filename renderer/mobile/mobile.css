@@ -645,3 +645,105 @@ body:not(.server-mode) .server-only { display: none; }
 .dev-info { flex: 1; min-width: 0; }
 .dev-sub { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
 .dev-head { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; padding: 18px 16px 6px; }
+
+/* ============ desktop ============
+   The same app in a desktop browser: the tab bar becomes a sidebar, covers
+   grow, the series page goes two-column and the reader keeps a readable
+   column instead of stretching a page across the whole screen. */
+@media (hover: hover) {
+	.btn:hover, .icon-btn:hover, .sheet-item:hover, .ch-row:hover { background: var(--panel2); }
+	.btn.primary:hover, .btn.accent:hover { background: var(--accent); filter: brightness(1.08); }
+	.m-cover { transition: transform .15s, box-shadow .15s; }
+	.m-card:hover .m-cover { transform: translateY(-3px); box-shadow: 0 8px 22px rgba(0, 0, 0, .45); }
+	.m-card:hover .m-title { color: #fff; }
+	.shelf-tab:hover, .src-tab:hover { color: var(--text); }
+	#nav button:hover { color: var(--text); }
+}
+
+@media (min-width: 900px) {
+	:root { --side-w: 212px; }
+
+	#nav {
+		top: 0; right: auto;
+		width: var(--side-w);
+		height: auto;
+		padding: 20px 12px;
+		flex-direction: column;
+		gap: 2px;
+		border-top: 0;
+		border-right: 1px solid var(--border);
+	}
+	#nav button {
+		flex: 0 0 auto;
+		flex-direction: row;
+		justify-content: flex-start;
+		gap: 12px;
+		height: 42px;
+		padding: 0 14px;
+		border-radius: 8px;
+		font-size: 14px;
+	}
+	#nav button.active { background: var(--accent-soft); }
+	#nav .badge { position: static; margin-left: auto; }
+
+	#content { margin-left: var(--side-w); padding-bottom: 32px; }
+	body.linking #content, body.reading #content, body.guest #content { margin-left: 0; }
+	body:not(.reading) #content > * { max-width: 1680px; margin-inline: auto; }
+	#content[data-view="downloads"] > *, #content[data-view="devices"] > * { max-width: 960px; }
+
+	#toasts { left: auto; right: 24px; bottom: 24px; width: 360px; }
+
+	.view-head { padding: 22px 32px 14px; }
+	.view-head h1 { font-size: 22px; }
+	.view-body { padding: 4px 32px 32px; }
+	.shelf-tabs, .src-tabs { padding: 0 32px 14px; }
+	.search-bar { max-width: 640px; }
+	h2 { font-size: 17px; margin: 22px 0 12px; }
+
+	/* rows a mouse can scroll: a thin bar instead of none */
+	.h-scroll { margin: 0 -32px; padding: 4px 32px 14px; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+	.h-scroll .m-card { width: 150px; }
+	.grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 22px 18px; }
+	.m-title { font-size: 13.5px; }
+	.m-sub { font-size: 12px; }
+
+	/* series page: cover on the left, everything about it on the right,
+	   chapters underneath as a grid */
+	.view-body:has(> .d-head) {
+		display: grid;
+		grid-template-columns: 220px minmax(0, 1fr);
+		grid-template-rows: auto auto 1fr auto auto;
+		grid-template-areas: "cover info" "cover acts" "cover desc" "count count" "list list";
+		column-gap: 32px;
+		padding-top: 12px;
+	}
+	.d-head { display: contents; }
+	.view-head .head-title { visibility: hidden; } /* the big title below says it */
+	.d-cover { grid-area: cover; width: 100%; align-self: start; border-radius: 10px; }
+	.d-info { grid-area: info; gap: 6px; }
+	.d-title { font-size: 28px; line-height: 1.2; }
+	.d-meta { font-size: 14px; }
+	.d-actions { grid-area: acts; margin: 18px 0 0; }
+	.d-actions .btn { flex: 0 0 auto; padding: 10px 18px; }
+	.d-desc { grid-area: desc; font-size: 14.5px; max-width: 80ch; margin-top: 18px; cursor: pointer; }
+	.d-desc.clamped { max-height: 7.5em; }
+	.ch-count { grid-area: count; margin-top: 32px; }
+	.ch-list {
+		grid-area: list;
+		margin: 0;
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+		gap: 8px;
+	}
+	.ch-row { border: 1px solid var(--border); border-radius: 8px; background: var(--bg2); padding: 6px 6px 6px 14px; min-height: 50px; }
+	.ch-row.current { border: 1px solid var(--accent); padding-left: 14px; }
+
+	/* menus open as a small dialog, not a sheet across the whole screen */
+	.sheet-overlay { align-items: center; justify-content: center; }
+	.sheet { width: 360px; border: 1px solid var(--border); border-radius: 14px; padding: 10px; }
+
+	/* reader: one readable column, the page fits the screen */
+	.r-pages, .r-end { max-width: 860px; margin-inline: auto; }
+	.r-bar { padding: 10px 20px 14px; }
+	.rt-panel { left: auto; right: 20px; width: 380px; }
+}
