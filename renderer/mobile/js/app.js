@@ -5,7 +5,8 @@ import {
 	getToken, setToken, clearToken, pair, rpc, connectEvents, setQueue,
 	sinceLastMutation, awayInfo, isGuest, joinAsGuest, whoami
 } from './api.js';
-import { h, clear } from './util.js';
+import { h, clear, FOLLOW_STATUSES } from './util.js';
+import { coverImg } from './api.js';
 import { icon } from './icons.js';
 import * as rt from './readTogether.js';
 import * as home from './views/home.js';
@@ -252,7 +253,44 @@ function startApp() {
 	// banner and the reader's controls key off
 	rt.refresh().catch(() => {});
 	navigate('home', {}, { replace: true });
+	drawSide();
 }
+
+// ---------- desktop sidebar: your shelves and what you read last ----------
+// Only on a wide screen, where the tab bar is a sidebar with room to spare.
+const wide = matchMedia('(min-width: 900px)');
+const side = document.getElementById('side-extra');
+async function drawSide() {
+	if (!linked || !wide.matches || document.body.classList.contains('guest')) return;
+	const [reading, follows, downloads] = await Promise.all([
+		rpc('reading:all'), rpc('follows:all'), rpc('lib:all')
+	]).catch(() => [[], [], []]);
+	const link = (label, n, onclick) => h('button', { class: 'side-link', onclick },
+		h('span', {}, label), h('span', { class: 'side-count' }, String(n)));
+	const shelves = [
+		...FOLLOW_STATUSES.map(([v, label]) => [v, label, follows.filter((f) => f.status === v).length]),
+		['downloads', 'Downloaded', downloads.length]
+	].filter(([, , n]) => n);
+	clear(side);
+	if (shelves.length) {
+		side.append(h('div', { class: 'side-head' }, 'Shelves'),
+			...shelves.map(([v, label, n]) => link(label, n, () => navigate('library', { tab: v }))));
+	}
+	if (reading.length) {
+		side.append(h('div', { class: 'side-head' }, 'Recent'),
+			...reading.slice(0, 6).map((r) => h('button', {
+				class: 'side-recent', onclick: () => navigate('detail', { id: r.manga.id })
+			},
+				h('span', { class: 'side-cover' }, r.manga.coverUrl && coverImg(r.manga.coverUrl)),
+				h('span', { class: 'side-text' },
+					h('span', { class: 'side-title' }, r.manga.title),
+					h('span', { class: 'side-sub' }, `Ch. ${r.chapterNum ?? '?'}`)))));
+	}
+}
+wide.addEventListener('change', drawSide);
+window.addEventListener('remote-change', (e) => {
+	if (['library', 'follows', 'reading'].includes(e.detail)) drawSide();
+});
 
 // the PC unlinked us — back to the link screen
 window.addEventListener('remote-unauthorized', () => {

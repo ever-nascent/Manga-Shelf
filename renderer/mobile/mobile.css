@@ -747,3 +747,65 @@ body:not(.server-mode) .server-only { display: none; }
 	.r-bar { padding: 10px 20px 14px; }
 	.rt-panel { left: auto; right: 20px; width: 380px; }
 }
+
+/* desktop-only extras: the home banner, new chapters, the sidebar's shelves */
+@media (max-width: 899px) {
+	.desk-only, #side-extra { display: none; }
+}
+@media (min-width: 900px) {
+	#nav { overflow-y: auto; scrollbar-width: none; }
+	#nav::before {
+		content: "MangaShelf";
+		font-size: 18px;
+		font-weight: 700;
+		color: var(--text);
+		padding: 0 14px 18px;
+	}
+	#content[data-view="home"] .view-head { display: none; }
+	#content[data-view="home"] .view-body { padding-top: 24px; }
+
+	.side-head {
+		color: var(--muted);
+		font-size: 11.5px;
+		text-transform: uppercase;
+		letter-spacing: .07em;
+		padding: 22px 14px 6px;
+	}
+	#nav .side-link, #nav .side-recent { width: 100%; height: auto; min-height: 34px; font-size: 13.5px; gap: 10px; }
+	#nav .side-link span:first-child { flex: 1; text-align: left; }
+	.side-count { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+	#nav .side-recent { padding: 6px 10px; }
+	.side-cover { width: 30px; height: 42px; flex-shrink: 0; border-radius: 4px; overflow: hidden; background: var(--panel); }
+	.side-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+	.side-text { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+	.side-title { max-width: 100%; color: var(--text); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.side-sub { font-size: 11.5px; }
+
+	.hero {
+		position: relative;
+		display: flex;
+		align-items: flex-end;
+		gap: 28px;
+		padding: 32px;
+		margin-bottom: 12px;
+		border-radius: 16px;
+		overflow: hidden;
+		background: var(--panel);
+		border: 1px solid var(--border);
+		cursor: pointer;
+		isolation: isolate;
+	}
+	.hero-bg { position: absolute; inset: 0; z-index: -1; }
+	.hero-bg img { width: 100%; height: 100%; object-fit: cover; filter: blur(28px) saturate(1.3); opacity: .7; transform: scale(1.15); }
+	.hero-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(14, 16, 21, .85), rgba(14, 16, 21, .35)); }
+	.hero-cover { width: 150px; flex-shrink: 0; aspect-ratio: 7 / 10; border-radius: 10px; overflow: hidden; box-shadow: 0 12px 30px rgba(0, 0, 0, .5); }
+	.hero-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+	.hero-info { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; padding-bottom: 4px; }
+	.hero-eyebrow { color: var(--accent); font-size: 12.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
+	.hero-title { font-size: 32px; font-weight: 700; line-height: 1.15; }
+	.hero-sub { color: var(--muted); font-size: 14.5px; margin-bottom: 8px; }
+}
+@media (min-width: 900px) {
+	/* the banner already shows the first one */
+	.hero + .h-section .m-card:first-child, .hero + .h-section:has(.m-card:only-child) { display: none; }
+}
